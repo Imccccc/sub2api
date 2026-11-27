@@ -255,7 +255,8 @@ func TestGeminiCompatForward_VertexEmptyStreamFailsOverBeforeWriting(t *testing.
 			require.Nil(t, result)
 			var failoverErr *UpstreamFailoverError
 			require.True(t, errors.As(err, &failoverErr), "want UpstreamFailoverError, got %v", err)
-			require.True(t, failoverErr.RetryableOnSameAccount)
+			require.False(t, failoverErr.RetryableOnSameAccount, "a Vertex account is not retried in place")
+			require.True(t, failoverErr.ReturnUpstreamError)
 			require.Zero(t, rec.Body.Len(), "nothing may reach the client before failover")
 		})
 	}

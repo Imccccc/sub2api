@@ -1393,173 +1393,6 @@
             </div>
           </div>
         </template>
-
-        <template v-if="form.platform === 'gemini'">
-          <!-- Pool Mode Section for Gemini Vertex -->
-          <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-            <div class="mb-3 flex items-center justify-between">
-              <div>
-                <label class="input-label mb-0">{{ t('admin.accounts.poolMode') }}</label>
-                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.accounts.poolModeHint') }}
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="vertex-pool-mode-toggle"
-                @click="poolModeEnabled = !poolModeEnabled"
-                :class="[
-                  'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-                  poolModeEnabled ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
-                ]"
-              >
-                <span
-                  :class="[
-                    'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                    poolModeEnabled ? 'translate-x-5' : 'translate-x-0'
-                  ]"
-                />
-              </button>
-            </div>
-            <div v-if="poolModeEnabled" class="rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
-              <p class="text-xs text-blue-700 dark:text-blue-400">
-                <Icon name="exclamationCircle" size="sm" class="mr-1 inline" :stroke-width="2" />
-                {{ t('admin.accounts.poolModeInfo') }}
-              </p>
-            </div>
-            <div v-if="poolModeEnabled" class="mt-3">
-              <label class="input-label">{{ t('admin.accounts.poolModeRetryCount') }}</label>
-              <input
-                v-model.number="poolModeRetryCount"
-                data-testid="vertex-pool-mode-retry-count"
-                type="number"
-                min="0"
-                :max="MAX_POOL_MODE_RETRY_COUNT"
-                step="1"
-                class="input"
-              />
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{
-                  t('admin.accounts.poolModeRetryCountHint', {
-                    default: DEFAULT_POOL_MODE_RETRY_COUNT,
-                    max: MAX_POOL_MODE_RETRY_COUNT
-                  })
-                }}
-              </p>
-            </div>
-            <div v-if="poolModeEnabled" class="mt-3">
-              <label class="input-label">{{ t('admin.accounts.poolModeRetryStatusCodes') }}</label>
-              <input
-                v-model="poolModeRetryStatusCodesInput"
-                type="text"
-                class="input"
-                :placeholder="DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ')"
-              />
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.poolModeRetryStatusCodesHint', { default: DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ') }) }}
-              </p>
-            </div>
-          </div>
-
-          <!-- Custom Error Codes Section for Gemini Vertex -->
-          <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-            <div class="mb-3 flex items-center justify-between">
-              <div>
-                <label class="input-label mb-0">{{ t('admin.accounts.customErrorCodes') }}</label>
-                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.accounts.customErrorCodesHint') }}
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="vertex-custom-error-codes-toggle"
-                @click="customErrorCodesEnabled = !customErrorCodesEnabled"
-                :class="[
-                  'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-                  customErrorCodesEnabled ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
-                ]"
-              >
-                <span
-                  :class="[
-                    'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                    customErrorCodesEnabled ? 'translate-x-5' : 'translate-x-0'
-                  ]"
-                />
-              </button>
-            </div>
-
-            <div v-if="customErrorCodesEnabled" class="space-y-3">
-              <div class="rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20">
-                <p class="text-xs text-amber-700 dark:text-amber-400">
-                  <Icon name="exclamationTriangle" size="sm" class="mr-1 inline" :stroke-width="2" />
-                  {{ t('admin.accounts.customErrorCodesWarning') }}
-                </p>
-              </div>
-
-              <!-- Error Code Buttons -->
-              <div class="flex flex-wrap gap-2">
-                <button
-                  v-for="code in commonErrorCodes"
-                  :key="code.value"
-                  type="button"
-                  @click="toggleErrorCode(code.value)"
-                  :class="[
-                    'rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-                    selectedErrorCodes.includes(code.value)
-                      ? 'bg-red-100 text-red-700 ring-1 ring-red-500 dark:bg-red-900/30 dark:text-red-400'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500'
-                  ]"
-                >
-                  {{ code.value }} {{ code.label }}
-                </button>
-              </div>
-
-              <!-- Manual input -->
-              <div class="flex items-center gap-2">
-                <input
-                  v-model.number="customErrorCodeInput"
-                  type="number"
-                  min="100"
-                  max="599"
-                  class="input flex-1"
-                  :placeholder="t('admin.accounts.enterErrorCode')"
-                  @keyup.enter="addCustomErrorCode"
-                />
-                <button type="button" @click="addCustomErrorCode" class="btn btn-secondary px-3">
-                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M12 4v16m8-8H4"
-                    />
-                  </svg>
-                </button>
-              </div>
-
-              <!-- Selected codes summary -->
-              <div class="flex flex-wrap gap-1.5">
-                <span
-                  v-for="code in selectedErrorCodes.sort((a, b) => a - b)"
-                  :key="code"
-                  class="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-sm font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400"
-                >
-                  {{ code }}
-                  <button
-                    type="button"
-                    @click="removeErrorCode(code)"
-                    class="hover:text-red-900 dark:hover:text-red-300"
-                  >
-                    <Icon name="x" size="sm" :stroke-width="2" />
-                  </button>
-                </span>
-                <span v-if="selectedErrorCodes.length === 0" class="text-xs text-gray-400">
-                  {{ t('admin.accounts.noneSelectedUsesDefault') }}
-                </span>
-              </div>
-            </div>
-          </div>
-        </template>
       </div>
 
       <!-- Antigravity model restriction (applies to OAuth + Upstream) -->
@@ -6154,25 +5987,6 @@ const applyVertexServiceAccountJson = (value: string) => {
 
 const parseVertexServiceAccountJson = () => applyVertexServiceAccountJson(vertexServiceAccountJson.value)
 
-// Pool mode and custom error codes for Gemini Vertex accounts (both auth modes).
-const applyGeminiVertexErrorPolicy = (credentials: Record<string, unknown>) => {
-  if (form.platform !== 'gemini') {
-    return
-  }
-  if (poolModeEnabled.value) {
-    credentials.pool_mode = true
-    credentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
-    const parsedRetryStatusCodes = parsePoolModeRetryStatusCodes(poolModeRetryStatusCodesInput.value)
-    if (parsedRetryStatusCodes.length > 0) {
-      credentials.pool_mode_retry_status_codes = parsedRetryStatusCodes
-    }
-  }
-  if (customErrorCodesEnabled.value) {
-    credentials.custom_error_codes_enabled = true
-    credentials.custom_error_codes = [...selectedErrorCodes.value]
-  }
-}
-
 const handleVertexServiceAccountFile = async (event: Event) => {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -6332,7 +6146,6 @@ const handleSubmit = async () => {
       if (projectId) {
         credentials.project_id = projectId
       }
-      applyGeminiVertexErrorPolicy(credentials)
       await createAccountAndFinish(form.platform, 'service_account' as AccountType, credentials)
       return
     }
@@ -6350,7 +6163,6 @@ const handleSubmit = async () => {
       location: vertexLocation.value.trim(),
       tier_id: 'vertex'
     }
-    applyGeminiVertexErrorPolicy(credentials)
     await createAccountAndFinish(form.platform, 'service_account' as AccountType, credentials)
     return
   }

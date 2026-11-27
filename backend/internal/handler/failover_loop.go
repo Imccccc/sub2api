@@ -279,6 +279,9 @@ func (s *FailoverState) HandleSelectionExhausted(ctx context.Context) FailoverAc
 	if ctx.Err() != nil {
 		return FailoverCanceled
 	}
+	if s.LastFailoverErr != nil && s.LastFailoverErr.ReturnUpstreamError {
+		return FailoverExhausted
+	}
 
 	if s.LastFailoverErr != nil &&
 		s.LastFailoverErr.StatusCode == http.StatusServiceUnavailable &&
