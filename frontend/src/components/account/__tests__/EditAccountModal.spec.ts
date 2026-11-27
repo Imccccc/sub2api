@@ -1915,6 +1915,102 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.credentials?.api_key).toBe('rotated-key')
   })
 
+  it('loads and keeps pool mode and custom error codes on a Gemini Vertex account', async () => {
+    const account = buildVertexAccount()
+    account.credentials = {
+      ...account.credentials,
+      pool_mode: true,
+      pool_mode_retry_count: 2,
+      pool_mode_retry_status_codes: [403],
+      custom_error_codes_enabled: true,
+      custom_error_codes: [429]
+    }
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+
+    const wrapper = mountModal(account)
+    expect(wrapper.find('[data-testid="vertex-pool-mode-toggle"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="vertex-custom-error-codes-toggle"]').exists()).toBe(true)
+    expect((wrapper.get('[data-testid="vertex-pool-mode-retry-count"]').element as HTMLInputElement).value).toBe('2')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).toMatchObject({
+      pool_mode: true,
+      pool_mode_retry_count: 2,
+      pool_mode_retry_status_codes: [403],
+      custom_error_codes_enabled: true,
+      custom_error_codes: [429]
+    })
+  })
+
+  it('removes pool mode and custom error codes from a Gemini Vertex account when switched off', async () => {
+    const account = buildVertexAccount()
+    account.credentials = {
+      ...account.credentials,
+      pool_mode: true,
+      pool_mode_retry_count: 2,
+      pool_mode_retry_status_codes: [403],
+      custom_error_codes_enabled: true,
+      custom_error_codes: [429]
+    }
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+
+    const wrapper = mountModal(account)
+    await wrapper.get('[data-testid="vertex-pool-mode-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="vertex-custom-error-codes-toggle"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    for (const key of ['pool_mode', 'pool_mode_retry_count', 'pool_mode_retry_status_codes', 'custom_error_codes_enabled', 'custom_error_codes']) {
+      expect(credentials).not.toHaveProperty(key)
+    }
+  })
+
+  it('does not carry pool mode from a previously opened account into a Gemini Vertex account', async () => {
+    const apiKeyAccount = buildAccount()
+    apiKeyAccount.credentials = { ...apiKeyAccount.credentials, pool_mode: true, custom_error_codes_enabled: true, custom_error_codes: [500] }
+    const vertexAccount = buildVertexAccount()
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(vertexAccount)
+
+    const wrapper = mountModal(apiKeyAccount)
+    await wrapper.setProps({ account: vertexAccount })
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials).not.toHaveProperty('pool_mode')
+    expect(credentials).not.toHaveProperty('custom_error_codes_enabled')
+  })
+
+  it('does not show pool mode or custom error codes on an Anthropic Vertex account', async () => {
+    const account = buildVertexAccount()
+    account.platform = 'anthropic'
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+
+    const wrapper = mountModal(account)
+    expect(wrapper.find('[data-testid="vertex-pool-mode-toggle"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="vertex-custom-error-codes-toggle"]').exists()).toBe(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials).not.toHaveProperty('pool_mode')
+    expect(credentials).not.toHaveProperty('custom_error_codes_enabled')
+  })
+
   it('blocks Vertex API key save when no key exists and none is entered', async () => {
     const account = buildVertexAccount()
     account.credentials = { auth_mode: 'apikey', location: 'global', tier_id: 'vertex' }
