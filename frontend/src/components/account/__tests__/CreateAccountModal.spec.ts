@@ -1114,10 +1114,33 @@ describe('CreateAccountModal Vertex API key auth', () => {
     })
   })
 
+  it('sends pool mode and custom error codes for a Gemini Vertex account', async () => {
+    const wrapper = await openGeminiVertexApiKeyForm()
+    await wrapper.get('[data-testid="vertex-pool-mode-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="vertex-pool-mode-retry-count"]').setValue('2')
+    await wrapper.get('[data-testid="vertex-custom-error-codes-toggle"]').trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toEqual({
+      auth_mode: 'apikey',
+      api_key: 'vertex-key',
+      location: 'global',
+      tier_id: 'vertex',
+      pool_mode: true,
+      pool_mode_retry_count: 2,
+      custom_error_codes_enabled: true,
+      custom_error_codes: []
+    })
+  })
+
   it('keeps Anthropic Vertex accounts on Service Account JSON only', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'admin.accounts.vertexLabel')
     expect(wrapper.find('[data-testid="vertex-auth-mode-apikey"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="vertex-api-key-input"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="vertex-pool-mode-toggle"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="vertex-custom-error-codes-toggle"]').exists()).toBe(false)
   })
 })

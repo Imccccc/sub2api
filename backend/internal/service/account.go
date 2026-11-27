@@ -1230,8 +1230,9 @@ func matchWildcardMappingResult(mapping map[string]string, requestedModel string
 	return matches[0].target, true
 }
 
+// IsCustomErrorCodesEnabled 检查 API Key 账号或 Gemini Vertex 账号是否启用自定义错误码。
 func (a *Account) IsCustomErrorCodesEnabled() bool {
-	if a.Type != AccountTypeAPIKey || a.Credentials == nil {
+	if (a.Type != AccountTypeAPIKey && !a.IsGeminiVertex()) || a.Credentials == nil {
 		return false
 	}
 	if v, ok := a.Credentials["custom_error_codes_enabled"]; ok {
@@ -1242,10 +1243,10 @@ func (a *Account) IsCustomErrorCodesEnabled() bool {
 	return false
 }
 
-// IsPoolMode 检查 API Key 账号是否启用池模式。
+// IsPoolMode 检查 API Key、Bedrock 或 Gemini Vertex 账号是否启用池模式。
 // 池模式下，上游错误不标记本地账号状态，而是在同一账号上重试。
 func (a *Account) IsPoolMode() bool {
-	if !a.IsAPIKeyOrBedrock() || a.Credentials == nil {
+	if (!a.IsAPIKeyOrBedrock() && !a.IsGeminiVertex()) || a.Credentials == nil {
 		return false
 	}
 	if v, ok := a.Credentials["pool_mode"]; ok {
@@ -1448,8 +1449,14 @@ func (a *Account) IsAPIKeyOrBedrock() bool {
 	return a.Type == AccountTypeAPIKey || a.Type == AccountTypeBedrock
 }
 
+// IsGeminiVertex 返回账号是否为 Gemini 平台的 Vertex 账号（Service Account JSON 或 API Key 认证）。
+// 池模式与自定义错误码在 IsAPIKeyOrBedrock 之外额外对它放开；Anthropic 平台的 Vertex 账号不在内。
+func (a *Account) IsGeminiVertex() bool {
+	return a.IsVertexServiceAccount() && a.Platform == PlatformGemini
+}
+
 // AccountTypeSupportsQuota 返回账号类型是否支持账号配额（quota_limit 及日/周额度、quota_used 累加、超限停调度）。
-// 在 apikey/bedrock 之外额外放开 Vertex service_account；池模式等其它特性仍只看 IsAPIKeyOrBedrock。
+// 在 apikey/bedrock 之外额外放开 Vertex service_account；池模式与自定义错误码见 IsPoolMode / IsCustomErrorCodesEnabled。
 func AccountTypeSupportsQuota(accountType string) bool {
 	switch strings.ToLower(accountType) {
 	case AccountTypeAPIKey, AccountTypeBedrock, AccountTypeServiceAccount:
