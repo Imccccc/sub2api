@@ -28,10 +28,9 @@ func TestAccountSupportsAccountQuota(t *testing.T) {
 }
 
 // 配额专用判定放开 service_account，不能连带放开池模式等其它 IsAPIKeyOrBedrock 特性。
-// Gemini Vertex 账号的池模式由 IsGeminiVertex 单独放开，这里用 Anthropic Vertex 账号。
 func TestServiceAccountQuotaDoesNotWidenPoolMode(t *testing.T) {
 	account := &Account{
-		Platform:    PlatformAnthropic,
+		Platform:    PlatformGemini,
 		Type:        AccountTypeServiceAccount,
 		Credentials: map[string]any{"pool_mode": true},
 	}
