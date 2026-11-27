@@ -47,9 +47,6 @@ const (
 	geminiRetryInfoTypeURL = "type.googleapis.com/google.rpc.RetryInfo"
 	// RetryInfo.retryDelay 的上限，防止异常值导致账号长时间不可用
 	geminiRetryInfoMaxDelay = 15 * time.Minute
-	// Vertex（service_account）账号自身的 429（按量付费的项目配额、预留吞吐超额等）无法解析重置时间时的兜底冷却：
-	// 这类限速是短窗口 RPM/TPM，没有每日配额，不适用 PST 午夜重置；共享容量不足的 429 不冷却
-	geminiVertexFallbackCooldown = time.Minute
 )
 
 // Gemini tool calling now requires `thoughtSignature` in parts that include `functionCall`.
@@ -544,7 +541,19 @@ func (s *GeminiMessagesCompatService) HasAntigravityAccounts(ctx context.Context
 	return len(accounts) > 0, nil
 }
 
+// Forward 处理 Claude Messages 请求。Gemini Vertex 账号的上游错误不在 sub2api 内等待：
+// 不同账号重试，换号耗尽时把上游错误类别（429 / overloaded 等）写给客户端，由 Claude Code 自行退避重试。
 func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
+	result, err := s.forward(ctx, c, account, body)
+	var failoverErr *UpstreamFailoverError
+	if account.IsGeminiVertex() && errors.As(err, &failoverErr) {
+		failoverErr.RetryableOnSameAccount = false
+		failoverErr.ReturnUpstreamError = true
+	}
+	return result, err
+}
+
+func (s *GeminiMessagesCompatService) forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
 	beginUpstreamResponseModelObservation(c)
 	beginGeminiImageOutputObservation(c)
 	startTime := time.Now()
@@ -840,7 +849,8 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 			break
 		}
 
-		if resp.StatusCode >= 400 && s.shouldRetryGeminiUpstreamError(account, resp.StatusCode) {
+		// Gemini Vertex 账号不原地重试，见 Forward。
+		if resp.StatusCode >= 400 && !account.IsGeminiVertex() && s.shouldRetryGeminiUpstreamError(account, resp.StatusCode) {
 			respBody := s.readUpstreamErrorBody(resp)
 			_ = resp.Body.Close()
 			// Don't treat insufficient-scope as transient.
@@ -1541,7 +1551,9 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 					Message:            upstreamMsg,
 					Detail:             upstreamDetail,
 				})
-				return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: evBody, RetryableOnSameAccount: true}
+				// Gemini Vertex 账号不因上游错误改变状态：同账号重试照旧，用尽后不临时封禁。
+				return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: evBody, RetryableOnSameAccount: true,
+					RequestScopedTransient: account.IsGeminiVertex()}
 			}
 		}
 		if s.shouldFailoverGeminiUpstreamError(resp.StatusCode) {
@@ -1974,6 +1986,26 @@ func (s *GeminiMessagesCompatService) writeGeminiMappedError(c *gin.Context, acc
 		return fmt.Errorf("upstream error: %d (passthrough rule matched) message=%s", upstreamStatus, upstreamMsg)
 	}
 
+	statusCode, errType, errMsg := geminiUpstreamErrorToClaude(upstreamStatus, body, upstreamMsg)
+
+	c.JSON(statusCode, gin.H{
+		"type":  "error",
+		"error": gin.H{"type": errType, "message": errMsg},
+	})
+	if upstreamMsg == "" {
+		return fmt.Errorf("upstream error: %d", upstreamStatus)
+	}
+	return fmt.Errorf("upstream error: %d message=%s", upstreamStatus, upstreamMsg)
+}
+
+// MapGeminiUpstreamErrorToClaude 返回 Gemini 上游错误写给 Claude 客户端的状态码、错误类型与文案，
+// 与 writeGeminiMappedError 的默认映射一致（不含错误透传规则）。
+func MapGeminiUpstreamErrorToClaude(upstreamStatus int, body []byte) (int, string, string) {
+	upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(body)))
+	return geminiUpstreamErrorToClaude(upstreamStatus, body, upstreamMsg)
+}
+
+func geminiUpstreamErrorToClaude(upstreamStatus int, body []byte, upstreamMsg string) (int, string, string) {
 	var statusCode int
 	var errType, errMsg string
 
@@ -2081,14 +2113,7 @@ func (s *GeminiMessagesCompatService) writeGeminiMappedError(c *gin.Context, acc
 		}
 	}
 
-	c.JSON(statusCode, gin.H{
-		"type":  "error",
-		"error": gin.H{"type": errType, "message": errMsg},
-	})
-	if upstreamMsg == "" {
-		return fmt.Errorf("upstream error: %d", upstreamStatus)
-	}
-	return fmt.Errorf("upstream error: %d message=%s", upstreamStatus, upstreamMsg)
+	return statusCode, errType, errMsg
 }
 
 type claudeErrorMapping struct {
@@ -3241,6 +3266,10 @@ func asInt(v any) (int, bool) {
 }
 
 func (s *GeminiMessagesCompatService) handleGeminiUpstreamError(ctx context.Context, account *Account, statusCode int, headers http.Header, body []byte) {
+	// Gemini Vertex 账号不因上游错误改变状态，见 RateLimitService.HandleUpstreamError。
+	if account.IsGeminiVertex() {
+		return
+	}
 	// 遵守自定义错误码策略：未命中则跳过所有限流处理
 	if !account.ShouldHandleErrorCode(statusCode) {
 		return
@@ -3283,16 +3312,6 @@ func (s *GeminiMessagesCompatService) handleGeminiUpstreamError(ctx context.Cont
 			} else {
 				logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d (Google One OAuth, tier=%s, project=%s) rate limited, cooldown=%v", account.ID, tierID, projectID, time.Until(ra).Truncate(time.Second))
 			}
-		} else if account.IsVertexServiceAccount() {
-			// 共享容量不足描述的是请求当时的上游容量，不是账号额度：账号保持可调度，
-			// 由请求内的同号退避重试与换号消化。
-			if isVertexSharedCapacity429(body) {
-				logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d (Vertex service account, project=%s) shared capacity exhausted, account stays schedulable", account.ID, projectID)
-				return
-			}
-			// 项目配额、预留吞吐等账号自身的限速是短窗口 RPM/TPM，无每日配额，短冷却后即可恢复
-			ra = time.Now().Add(geminiVertexFallbackCooldown)
-			logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d (Vertex service account, project=%s) rate limited, cooldown=%v", account.ID, projectID, time.Until(ra).Truncate(time.Second))
 		} else {
 			// API Key / AI Studio OAuth: PST 午夜
 			if ts := nextGeminiDailyResetUnix(); ts != nil {
@@ -3313,30 +3332,6 @@ func (s *GeminiMessagesCompatService) handleGeminiUpstreamError(ctx context.Cont
 	_ = s.accountRepo.SetRateLimited(ctx, account.ID, resetTime)
 	logger.LegacyPrintf("service.gemini_messages_compat", "[Gemini 429] Account %d rate limited until %v (oauth_type=%s, tier=%s)",
 		account.ID, resetTime, oauthType, tierID)
-}
-
-// isVertexSharedCapacity429 判断 Vertex 429 是否为按量付费共享容量不足：RESOURCE_EXHAUSTED、
-// 不带任何错误明细（RetryInfo / QuotaFailure / ErrorInfo），文案为 "Resource exhausted ... try again later"
-// 且不涉及项目配额或预留吞吐。其他形态的 429 按账号自身限速处理。
-func isVertexSharedCapacity429(body []byte) bool {
-	errObj := gjson.GetBytes(body, "error")
-	if !errObj.Exists() {
-		errObj = gjson.GetBytes(body, "0.error")
-	}
-	if !errObj.IsObject() {
-		return false
-	}
-	if !strings.EqualFold(strings.TrimSpace(errObj.Get("status").String()), "RESOURCE_EXHAUSTED") {
-		return false
-	}
-	if len(errObj.Get("details").Array()) > 0 {
-		return false
-	}
-	msg := strings.ToLower(errObj.Get("message").String())
-	if !strings.Contains(msg, "resource exhausted") || !strings.Contains(msg, "try again later") {
-		return false
-	}
-	return !strings.Contains(msg, "quota") && !strings.Contains(msg, "provisioned throughput")
 }
 
 // handleGeminiThirdParty429 处理第三方上游的 429：不套用 AI Studio 每日配额语义，

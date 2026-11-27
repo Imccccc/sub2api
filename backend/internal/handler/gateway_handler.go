@@ -1979,8 +1979,11 @@ func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *se
 	upstreamMsg := service.ExtractUpstreamErrorMessage(responseBody)
 	service.SetOpsUpstreamError(c, statusCode, upstreamMsg, "")
 
-	// 使用默认的错误映射
+	// 使用默认的错误映射；不在 sub2api 内等待的 Gemini 错误保留上游错误类别（429 / overloaded 等），供客户端退避重试
 	status, errType, errMsg := h.mapUpstreamError(statusCode)
+	if platform == service.PlatformGemini && failoverErr.ReturnUpstreamError {
+		status, errType, errMsg = service.MapGeminiUpstreamErrorToClaude(statusCode, responseBody)
+	}
 	h.handleStreamingAwareError(c, status, errType, errMsg, streamStarted)
 }
 
